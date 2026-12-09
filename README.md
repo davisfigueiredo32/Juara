@@ -40,6 +40,7 @@ Além do entretenimento, o projeto busca:
 - HTML5
 - CSS3
 - JavaScript
+- Phaser 3
 - Git e GitHub
 - Vercel
 
@@ -49,22 +50,6 @@ Além do entretenimento, o projeto busca:
 
 https://juara-sable.vercel.app/
 
-## 💻 Executando localmente
-
-1. Clone este repositório:
-
-```bash
-git clone https://github.com/davisfigueiredo32/Juara.git
-```
-
-2. Entre na pasta do projeto:
-
-```bash
-cd Juara
-```
-
-3. Abra o arquivo `index.html` no navegador ou utilize a extensão Live Server no VS Code, conforme a estrutura do projeto.
-
 ## 📌 Status do desenvolvimento
 
 🚧 Em desenvolvimento.
@@ -73,10 +58,6 @@ O JUARA está em fase de evolução, com melhorias visuais, novas mecânicas, ex
 
 ## 👨‍💻 Desenvolvedor
 
-**Davi Figueiredo**
+**Davi Souza Figueiredo**
 
 Projeto independente desenvolvido com foco em programação, criatividade, desenvolvimento de jogos e conscientização ambiental.
-
-## 📄 Licença
-
-Projeto em desenvolvimento. Todos os direitos reservados ao autor, salvo indicação em contrário.
