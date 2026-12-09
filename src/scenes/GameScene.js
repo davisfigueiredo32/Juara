@@ -1,28 +1,17 @@
 import Phaser from 'phaser';
 import Player from '../entities/Player.js';
 import Enemy from '../entities/Enemy.js';
-import HealthBar from '../ui/HealthBar.js';
+import Hud from '../ui/Hud.js';
 import TouchControls from '../ui/TouchControls.js';
+import criarBotao from '../ui/criarBotao.js';
+import { painel, estilo } from '../ui/Tema.js';
 import { explosao } from '../art/Efeitos.js';
 import { Som } from '../audio/SomJogo.js';
 import { configNivel, NIVEL_MAXIMO } from '../config/Niveis.js';
 import { lerRecorde, salvarRecorde } from '../config/Recorde.js';
-
-const ESTILO_TEXTO = {
-  fontFamily: 'monospace',
-  fontSize: '16px',
-  color: '#ffffff',
-  stroke: '#0b1f2a',
-  strokeThickness: 4
-};
-
-const ESTILO_BOTAO = {
-  fontFamily: 'monospace',
-  fontSize: '14px',
-  color: '#ffffff',
-  backgroundColor: 'rgba(11,31,42,0.75)',
-  padding: { x: 8, y: 4 }
-};
+import { prof } from '../config/Camadas.js';
+import { construirAmbiente, tonarVegetacao, atualizarFauna } from '../world/Ambiente.js';
+import { criarInterativos, golpearMoitas, atualizarInterativos, limparPocas } from '../world/Interativos.js';
 
 export default class GameScene extends Phaser.Scene {
   constructor() {
@@ -48,6 +37,7 @@ export default class GameScene extends Phaser.Scene {
     this.tempoInicio = this.time.now;
     this.tempoPausadoTotal = 0;
     this.inicioPausa = 0;
+    this.ultimoTom = -1;
     this.cameras.main.fadeIn(350);
 
     this.obstaculos = this.physics.add.staticGroup();
@@ -58,12 +48,8 @@ export default class GameScene extends Phaser.Scene {
     this.totalInimigos = 0;
     this.inimigosDerrotados = 0;
 
-    this.criarFundo();
-    this.criarLagoa();
-    this.criarBrilhos();
-    this.criarFlores();
-    this.criarArvores();
-    this.criarPedras();
+    // cenário (chão, lagoa animada, árvores, plantas, fauna e efeitos)
+    this.amb = construirAmbiente(this);
 
     this.controleToque = new TouchControls(this);
 
@@ -78,6 +64,7 @@ export default class GameScene extends Phaser.Scene {
 
     this.criarInimigos();
     this.criarLixo();
+    criarInterativos(this);
     this.criarInterface();
     this.criarTeclas();
     this.mostrarFaixaNivel();
@@ -85,15 +72,24 @@ export default class GameScene extends Phaser.Scene {
     this.atualizarInterface();
 
     Som.iniciarMusica();
+
+    this.events.once('shutdown', () => {
+      this.time.paused = false;
+    });
   }
 
   update(time, delta) {
     if (this.finalizando || this.pausado) return;
 
+    // remove os destruídos ANTES de usá-los (a Onda pode matar no meio do quadro)
+    this.inimigos = this.inimigos.filter((inimigo) => inimigo.active);
+
     this.player.atualizar();
+    atualizarInterativos(this);
+    atualizarFauna(this, this.amb);
 
     for (const inimigo of this.inimigos) {
-      inimigo.atualizar(this.player);
+      if (inimigo.active) inimigo.atualizar(this.player);
     }
 
     this.verificarAtaque();
@@ -123,7 +119,7 @@ export default class GameScene extends Phaser.Scene {
     this.finalizando = true;
 
     this.player.body.setVelocity(0, 0);
-    this.player.anims.stop();
+    this.player.setAlpha(1).clearTint();
     for (const inimigo of this.inimigos) {
       if (inimigo.active) inimigo.body.setVelocity(0, 0);
     }
@@ -148,37 +144,41 @@ export default class GameScene extends Phaser.Scene {
     if (!vitoria) {
       mensagem = 'Juara foi derrotada...';
       Som.derrota();
+      this.player.anims.stop();
+      this.player.setTexture('jr_baixo_derrota');
     } else if (final) {
       mensagem = 'A LAGOA JUARA ESTÁ SALVA!';
       Som.vitoriaFinal();
+      this.player.anims.play('jr_vitoria');
     } else {
       mensagem = 'NÍVEL ' + this.nivel + ' CONCLUÍDO!';
       Som.nivelConcluido();
+      this.player.anims.play('jr_vitoria');
     }
-
-    this.add.text(400, 280, mensagem, {
-      fontFamily: 'monospace',
-      fontSize: '40px',
-      color: vitoria ? '#b8f5d0' : '#ffb3b3',
-      stroke: '#0b1f2a',
-      strokeThickness: 7
-    }).setOrigin(0.5).setDepth(300);
 
     if (vitoria) {
-      this.add.text(400, 330, 'Bônus: +' + bonus + ' pontos', {
-        fontFamily: 'monospace',
-        fontSize: '22px',
-        color: '#ffe082',
-        stroke: '#0b1f2a',
-        strokeThickness: 5
-      }).setOrigin(0.5).setDepth(300);
+      const cores = [0xffd23f, 0xff7fb0, 0x9fefff, 0x8fe88a, 0xffffff];
+      for (let i = 0; i < 6; i++) {
+        this.time.delayedCall(i * 140, () => {
+          explosao(this, Phaser.Math.Between(150, 650), Phaser.Math.Between(120, 420), cores, 14);
+        });
+      }
     }
 
-    this.time.delayedCall(1100, () => {
+    painel(this, 120, 215, 560, vitoria ? 140 : 110, {
+      borda: vitoria ? 0x8fe88a : 0xff8a80
+    }).setDepth(300);
+    this.add.text(400, vitoria ? 262 : 270, mensagem, estilo(36, vitoria ? '#b8f5d0' : '#ffb3b3'))
+      .setOrigin(0.5).setDepth(301);
+    if (vitoria) {
+      this.add.text(400, 315, 'Bônus: +' + bonus + ' pontos', estilo(22, '#ffe082')).setOrigin(0.5).setDepth(301);
+    }
+
+    this.time.delayedCall(1300, () => {
       this.cameras.main.fadeOut(400);
     });
 
-    this.time.delayedCall(1500, () => {
+    this.time.delayedCall(1700, () => {
       if (vitoria && !final) {
         this.scene.restart({
           nivel: this.nivel + 1,
@@ -194,6 +194,7 @@ export default class GameScene extends Phaser.Scene {
           pontos: this.pontos,
           recorde: this.recorde,
           estat: this.estat,
+          vidaFinal: this.player.vida,
           tentarNovamente: {
             nivel: this.nivel,
             pontos: this.pontosInicio,
@@ -204,33 +205,35 @@ export default class GameScene extends Phaser.Scene {
     });
   }
 
+  retomarSistemas() {
+    this.physics.resume();
+    this.tweens.resumeAll();
+    this.time.paused = false;
+  }
+
   alternarPausa() {
     if (this.finalizando) return;
 
     this.pausado = !this.pausado;
+    Som.pausa();
 
     if (this.pausado) {
       this.physics.pause();
       this.tweens.pauseAll();
       this.time.paused = true;
       this.inicioPausa = this.time.now;
-      this.overlayPausa.setVisible(true);
-      this.textoPausa.setVisible(true);
-      Som.pausa();
+      this.menuPausa.forEach((o) => o.setVisible(true));
     } else {
-      this.physics.resume();
-      this.tweens.resumeAll();
-      this.time.paused = false;
+      this.retomarSistemas();
       this.tempoPausadoTotal += this.time.now - this.inicioPausa;
-      this.overlayPausa.setVisible(false);
-      this.textoPausa.setVisible(false);
-      Som.pausa();
+      this.menuPausa.forEach((o) => o.setVisible(false));
     }
   }
 
   alternarSom() {
     const mudo = Som.alternarMudo();
-    this.textoSom.setText(mudo ? 'SOM: OFF [M]' : 'SOM: ON [M]');
+    this.hud.rotularSom(mudo);
+    if (this.botaoSomPausa) this.botaoSomPausa.definirTexto(mudo ? 'SOM: OFF' : 'SOM: ON');
   }
 
   criarTeclas() {
@@ -240,36 +243,19 @@ export default class GameScene extends Phaser.Scene {
   }
 
   mostrarFaixaNivel() {
-    const titulo = this.add.text(400, 230, 'NÍVEL ' + this.nivel, {
-      fontFamily: 'monospace',
-      fontSize: '60px',
-      color: '#ffffff',
-      stroke: '#0b1f2a',
-      strokeThickness: 8
-    }).setOrigin(0.5).setDepth(300);
-
-    const nome = this.add.text(400, 290, this.cfg.nome, {
-      fontFamily: 'monospace',
-      fontSize: '26px',
-      color: '#bfe8d0',
-      stroke: '#0b1f2a',
-      strokeThickness: 5
-    }).setOrigin(0.5).setDepth(300);
-
-    const novidade = this.add.text(400, 330, this.cfg.novidade, {
-      fontFamily: 'monospace',
-      fontSize: '18px',
-      color: '#ffe082',
-      stroke: '#0b1f2a',
-      strokeThickness: 4
-    }).setOrigin(0.5).setDepth(300);
+    const fundo = painel(this, 150, 195, 500, 160).setDepth(300);
+    const titulo = this.add.text(400, 235, 'NÍVEL ' + this.nivel, estilo(54)).setOrigin(0.5).setDepth(301);
+    const nome = this.add.text(400, 288, this.cfg.nome, estilo(24, '#bfe8d0')).setOrigin(0.5).setDepth(301);
+    const novidade = this.add.text(400, 325, this.cfg.novidade, estilo(14, '#ffe082', { wordWrap: { width: 460 }, align: 'center' }))
+      .setOrigin(0.5).setDepth(301);
 
     this.tweens.add({
-      targets: [titulo, nome, novidade],
+      targets: [fundo, titulo, nome, novidade],
       alpha: 0,
-      delay: 1700,
+      delay: 1800,
       duration: 600,
       onComplete: () => {
+        fundo.destroy();
         titulo.destroy();
         nome.destroy();
         novidade.destroy();
@@ -282,13 +268,14 @@ export default class GameScene extends Phaser.Scene {
   // ---------- Combate ----------
 
   aplicarOnda(x, y, raio) {
-    for (const inimigo of this.inimigos) {
+    for (const inimigo of [...this.inimigos]) {
       if (!inimigo.active) continue;
 
-      const distancia = Phaser.Math.Distance.Between(x, y, inimigo.x, inimigo.y);
+      const c = inimigo.body.center;
+      const distancia = Phaser.Math.Distance.Between(x, y, c.x, c.y);
 
       if (distancia <= raio) {
-        const direcao = new Phaser.Math.Vector2(inimigo.x - x, inimigo.y - y);
+        const direcao = new Phaser.Math.Vector2(c.x - x, c.y - y);
         direcao.normalize();
         inimigo.receberDano(direcao);
       }
@@ -303,6 +290,8 @@ export default class GameScene extends Phaser.Scene {
       }
       return true;
     });
+
+    limparPocas(this, x, y, raio);
   }
 
   verificarAtaque() {
@@ -316,13 +305,15 @@ export default class GameScene extends Phaser.Scene {
       if (lanca.atingidos.has(inimigo)) continue;
 
       const b = inimigo.body;
-      const areaInimigo = new Phaser.Geom.Rectangle(b.x, b.y, b.width, b.height);
+      const areaInimigo = new Phaser.Geom.Rectangle(b.x - 6, b.y - 14, b.width + 12, b.height + 14);
 
       if (Phaser.Geom.Intersects.RectangleToRectangle(areaLanca, areaInimigo)) {
         lanca.atingidos.add(inimigo);
         inimigo.receberDano(this.player.direcaoFrente, this.player.danoLanca);
       }
     }
+
+    golpearMoitas(this, lanca);
   }
 
   dispararProjetil(x, y, alvoX, alvoY, dano) {
@@ -333,7 +324,7 @@ export default class GameScene extends Phaser.Scene {
 
     const obj = this.add.circle(x, y, 6, 0xb4e33d)
       .setStrokeStyle(2, 0x2a1a3d)
-      .setDepth(12);
+      .setDepth(46);
 
     this.projeteis.push({
       obj: obj,
@@ -350,6 +341,7 @@ export default class GameScene extends Phaser.Scene {
     const dt = delta / 1000;
     const agora = this.time.now;
     const paredes = this.obstaculos.getChildren();
+    const alvo = this.player.body.center;
 
     this.projeteis = this.projeteis.filter((p) => {
       const o = p.obj;
@@ -359,8 +351,8 @@ export default class GameScene extends Phaser.Scene {
       let remover = agora > p.ate || o.x < -10 || o.x > 810 || o.y < -10 || o.y > 610;
 
       if (!remover) {
-        const distancia = Phaser.Math.Distance.Between(o.x, o.y, this.player.x, this.player.y);
-        if (distancia < 16) {
+        const distancia = Phaser.Math.Distance.Between(o.x, o.y, alvo.x, alvo.y);
+        if (distancia < 18) {
           this.player.receberDano(o.x - p.vx * 0.1, o.y - p.vy * 0.1, p.dano);
           remover = true;
         }
@@ -388,7 +380,7 @@ export default class GameScene extends Phaser.Scene {
 
   aoInimigoMorrer(inimigo) {
     this.pontos += inimigo.pontos;
-    this.textoFlutuante(inimigo.x, inimigo.y - 24, '+' + inimigo.pontos, '#ffe082');
+    this.textoFlutuante(inimigo.x, inimigo.y - 30, '+' + inimigo.pontos, '#ffe082');
 
     if (Math.random() < inimigo.chanceCoracao) {
       this.soltarCoracao(inimigo.x, inimigo.y);
@@ -396,11 +388,11 @@ export default class GameScene extends Phaser.Scene {
   }
 
   soltarCoracao(x, y) {
-    const obj = this.add.image(x, y, 'icone_coracao').setDepth(6).setScale(1.6);
+    const obj = this.add.image(x, y, 'icone_coracao').setDepth(prof(y) + 1).setScale(1.8);
 
     this.tweens.add({
       targets: obj,
-      y: y - 4,
+      y: y - 5,
       duration: 500,
       yoyo: true,
       repeat: -1
@@ -411,15 +403,17 @@ export default class GameScene extends Phaser.Scene {
 
   atualizarCoracoes() {
     const agora = this.time.now;
+    const centro = this.player.body.center;
 
     this.coracoes = this.coracoes.filter((c) => {
       const o = c.obj;
-      const distancia = Phaser.Math.Distance.Between(o.x, o.y, this.player.x, this.player.y);
+      const distancia = Phaser.Math.Distance.Between(o.x, o.y, centro.x, centro.y);
 
-      if (distancia < 24) {
+      if (distancia < 26) {
         this.player.curar(1);
         Som.cura();
         this.textoFlutuante(o.x, o.y - 14, '+1 vida', '#ff8a80');
+        explosao(this, o.x, o.y, [0xff8a80, 0xffcdd2], 8);
         this.tweens.killTweensOf(o);
         o.destroy();
         return false;
@@ -439,36 +433,27 @@ export default class GameScene extends Phaser.Scene {
   }
 
   textoFlutuante(x, y, texto, cor) {
-    const t = this.add.text(x, y, texto, {
-      fontFamily: 'monospace',
-      fontSize: '16px',
-      color: cor,
-      stroke: '#0b1f2a',
-      strokeThickness: 4
-    }).setOrigin(0.5).setDepth(60);
+    const t = this.add.text(x, y, texto, estilo(15, cor)).setOrigin(0.5).setDepth(75);
 
     this.tweens.add({
       targets: t,
       y: y - 30,
       alpha: 0,
-      duration: 700,
+      duration: 800,
       onComplete: () => t.destroy()
     });
   }
 
-  // ---------- Cenário ----------
+  // ---------- Posicionamento ----------
 
   posicaoLivre(raio, distanciaJogador) {
-    for (let tentativa = 0; tentativa < 300; tentativa++) {
-      const x = Phaser.Math.Between(50, 750);
-      const y = Phaser.Math.Between(60, 560);
+    for (let tentativa = 0; tentativa < 400; tentativa++) {
+      const x = Phaser.Math.Between(75, 725);
+      const y = Phaser.Math.Between(125, 545);
 
-      const dxAgua = (x - 400) / (170 + raio + 6);
-      const dyAgua = (y - 300) / (110 + raio + 6);
+      const dxAgua = (x - 400) / (205 + raio);
+      const dyAgua = (y - 300) / (142 + raio);
       if (dxAgua * dxAgua + dyAgua * dyAgua < 1) continue;
-
-      if (x < 335 && y < 180) continue;
-      if (x > 560 && y < 165) continue;
 
       if (Phaser.Math.Distance.Between(x, y, 400, 500) < distanciaJogador) continue;
 
@@ -485,133 +470,19 @@ export default class GameScene extends Phaser.Scene {
       return { x: x, y: y };
     }
 
-    return { x: Phaser.Math.Between(60, 740), y: 560 };
-  }
-
-  criarFundo() {
-    this.gramaSuja = this.add.tileSprite(400, 300, 800, 600, 'grama_suja').setDepth(0);
-    this.gramaViva = this.add.tileSprite(400, 300, 800, 600, 'grama').setDepth(0.1).setAlpha(0);
-  }
-
-  criarLagoa() {
-    this.lagoaSuja = this.add.image(400, 300, 'lagoa_suja').setDepth(1);
-    this.lagoaLimpa = this.add.image(400, 300, 'lagoa_limpa').setDepth(1.1).setAlpha(0);
-
-    // Bloqueio da água inteira: faixas horizontais que acompanham a elipse
-    const cx = 400;
-    const cy = 300;
-    const rx = 168;
-    const ry = 108;
-    const passo = 8;
-
-    for (let y = -ry; y < ry; y += passo) {
-      const maisAfastado = Math.max(Math.abs(y), Math.abs(y + passo));
-      if (maisAfastado >= ry) continue;
-
-      const meiaLargura = rx * Math.sqrt(1 - (maisAfastado / ry) * (maisAfastado / ry));
-      if (meiaLargura < 2) continue;
-
-      const faixa = this.add.rectangle(cx, cy + y + passo / 2, meiaLargura * 2, passo).setVisible(false);
-      this.physics.add.existing(faixa, true);
-      faixa.agua = true;
-      this.obstaculos.add(faixa);
-    }
-  }
-
-  criarBrilhos() {
-    for (let i = 0; i < 9; i++) {
-      const angulo = Phaser.Math.FloatBetween(0, Math.PI * 2);
-      const r = Math.sqrt(Math.random());
-      const x = 400 + Math.cos(angulo) * r * 140;
-      const y = 300 + Math.sin(angulo) * r * 85;
-
-      const brilho = this.add.rectangle(x, y, 8, 2, 0xdff6ff).setDepth(3).setAlpha(0);
-
-      this.tweens.add({
-        targets: brilho,
-        alpha: 0.8,
-        duration: 900,
-        yoyo: true,
-        hold: 200,
-        repeat: -1,
-        delay: Phaser.Math.Between(0, 2000)
-      });
-    }
-  }
-
-  criarFlores() {
-    const posicoes = [
-      { x: 200, y: 190 }, { x: 560, y: 170 }, { x: 650, y: 300 }, { x: 150, y: 380 },
-      { x: 250, y: 520 }, { x: 460, y: 530 }, { x: 640, y: 540 }, { x: 100, y: 240 },
-      { x: 330, y: 470 }, { x: 700, y: 200 }, { x: 480, y: 60 }, { x: 60, y: 420 }
-    ];
-    const tipos = ['flor_amarela', 'flor_rosa', 'flor_branca'];
-
-    this.flores = [];
-
-    posicoes.forEach((pos, i) => {
-      const flor = this.add.image(pos.x, pos.y, tipos[i % tipos.length])
-        .setDepth(3)
-        .setVisible(false);
-      this.flores.push(flor);
-    });
-  }
-
-  criarArvores() {
-    const posicoes = [
-      { x: 90, y: 210 },
-      { x: 700, y: 90 },
-      { x: 120, y: 480 },
-      { x: 690, y: 500 },
-      { x: 60, y: 330 },
-      { x: 745, y: 310 }
-    ];
-
-    for (const pos of posicoes) {
-      const tronco = this.add.rectangle(pos.x, pos.y + 22, 14, 28, 0x6b4a2b).setVisible(false);
-      this.physics.add.existing(tronco, true);
-      this.obstaculos.add(tronco);
-
-      this.add.image(pos.x, pos.y + 36, 'arvore').setOrigin(0.5, 1).setDepth(5);
-
-      this.ocupados.push({ x: pos.x, y: pos.y + 15, raio: 32 });
-    }
-  }
-
-  criarPedras() {
-    const fixas = [
-      { x: 350, y: 70 },
-      { x: 560, y: 470 },
-      { x: 220, y: 450 }
-    ];
-
-    const posicoes = fixas.slice();
-    for (const p of fixas) {
-      this.ocupados.push({ x: p.x, y: p.y, raio: 22 });
-    }
-
-    const extras = Math.min(this.nivel - 1, 4);
-    for (let i = 0; i < extras; i++) {
-      posicoes.push(this.posicaoLivre(22, 120));
-    }
-
-    for (const pos of posicoes) {
-      const pedra = this.add.image(pos.x, pos.y, 'pedra').setDepth(4);
-      this.physics.add.existing(pedra, true);
-      this.obstaculos.add(pedra);
-    }
+    return { x: Phaser.Math.Between(110, 690), y: 548 };
   }
 
   criarInimigos() {
     const lista = [];
-    for (const tipo of ['lodo', 'espuma', 'atirador', 'bruto']) {
+    for (const tipo of ['lodo', 'espuma', 'atirador', 'bruto', 'fumaca']) {
       for (let i = 0; i < this.cfg[tipo]; i++) {
         lista.push(tipo);
       }
     }
 
     for (const tipo of lista) {
-      const pos = this.posicaoLivre(24, 230);
+      const pos = this.posicaoLivre(26, 230);
       const inimigo = new Enemy(this, pos.x, pos.y, tipo, this.nivel);
       this.physics.add.collider(inimigo, this.obstaculos);
 
@@ -632,10 +503,11 @@ export default class GameScene extends Phaser.Scene {
     const tipos = ['garrafa', 'lata', 'saco'];
 
     for (let i = 0; i < this.cfg.lixo; i++) {
-      const pos = this.posicaoLivre(16, 90);
+      const pos = this.posicaoLivre(18, 90);
       const tipo = tipos[i % tipos.length];
 
-      const lixo = this.add.image(pos.x, pos.y, tipo).setDepth(6);
+      this.add.ellipse(pos.x, pos.y + 10, 20, 6, 0x000000, 0.25).setDepth(4);
+      const lixo = this.add.image(pos.x, pos.y, tipo).setDepth(prof(pos.y) + 1);
       this.physics.add.existing(lixo, true);
       this.lixos.add(lixo);
       this.totalLixo += 1;
@@ -665,6 +537,7 @@ export default class GameScene extends Phaser.Scene {
     this.lixoRecolhido += 1;
     this.pontos += 10;
     Som.coleta();
+    this.player.coletar();
 
     if (this.lixoRecolhido % 4 === 0) {
       this.player.curar(1);
@@ -675,58 +548,40 @@ export default class GameScene extends Phaser.Scene {
   // ---------- Interface ----------
 
   criarInterface() {
-    this.add.rectangle(10, 68, 310, 104, 0x0b1f2a, 0.45)
-      .setOrigin(0, 0)
-      .setDepth(99)
-      .setScrollFactor(0);
+    const idsExtras = ['sementes'];
+    if (this.cfg.pocas > 0) idsExtras.push('pocas');
 
-    this.add.image(24, 24, 'icone_coracao').setDepth(102).setScrollFactor(0);
-    this.add.image(24, 54, 'icone_gota').setDepth(102).setScrollFactor(0);
+    this.hud = new Hud(this, { vidaMaxima: this.player.vidaMaxima, extras: idsExtras });
+    this.hud.rotularSom(Som.estaMudo());
 
-    this.barraVida = new HealthBar(this, 44, 24, this.player.vidaMaxima);
-    this.barraEquilibrio = new HealthBar(this, 44, 54, 100, 0x2a9df4);
+    // menu de pausa
+    const itens = [];
+    const overlay = this.add.rectangle(400, 300, 800, 600, 0x061a24, 0.7).setDepth(400).setVisible(false);
+    overlay.setInteractive();
+    itens.push(overlay);
 
-    this.add.text(218, 24, 'Vida', ESTILO_TEXTO).setOrigin(0, 0.5).setDepth(100).setScrollFactor(0);
-    this.add.text(218, 54, 'Equilíbrio', ESTILO_TEXTO).setOrigin(0, 0.5).setDepth(100).setScrollFactor(0);
+    const p = painel(this, 220, 120, 360, 360).setDepth(401);
+    itens.push(p);
+    itens.push(this.add.text(400, 165, 'PAUSADO', estilo(40, '#ffe082')).setOrigin(0.5).setDepth(402));
+    itens.push(this.add.text(400, 205, 'Nível ' + this.nivel + ' - ' + this.cfg.nome, estilo(13, '#bfe8d0')).setOrigin(0.5).setDepth(402));
 
-    this.textoMissao = this.add.text(20, 76, '', ESTILO_TEXTO)
-      .setOrigin(0, 0).setDepth(100).setScrollFactor(0);
+    const larg = 260;
+    itens.push(criarBotao(this, 400, 262, 'CONTINUAR', () => this.alternarPausa(), '#2a8f5a', '#34b36f',
+      { fonte: 22, largura: larg, depth: 402 }));
+    itens.push(criarBotao(this, 400, 322, 'REINICIAR NÍVEL', () => {
+      this.retomarSistemas();
+      this.scene.restart({ nivel: this.nivel, pontos: this.pontosInicio, vida: this.vidaInicial, estat: this.estatInicio });
+    }, '#b8731f', '#d58b2d', { fonte: 20, largura: larg, depth: 402 }));
+    this.botaoSomPausa = criarBotao(this, 400, 382, Som.estaMudo() ? 'SOM: OFF' : 'SOM: ON', () => this.alternarSom(),
+      '#3b6ea5', '#4d88c9', { fonte: 22, largura: larg, depth: 402 });
+    itens.push(this.botaoSomPausa);
+    itens.push(criarBotao(this, 400, 442, 'MENU PRINCIPAL', () => {
+      this.retomarSistemas();
+      this.scene.start('MenuScene');
+    }, '#8a2f3c', '#aa4050', { fonte: 20, largura: larg, depth: 402 }));
 
-    this.textoOnda = this.add.text(20, 146, '', ESTILO_TEXTO)
-      .setOrigin(0, 0).setDepth(100).setScrollFactor(0);
-
-    this.textoNivel = this.add.text(790, 12, '', { ...ESTILO_TEXTO, fontSize: '20px', color: '#ffe082' })
-      .setOrigin(1, 0).setDepth(100).setScrollFactor(0);
-
-    this.textoPontos = this.add.text(790, 38, '', ESTILO_TEXTO)
-      .setOrigin(1, 0).setDepth(100).setScrollFactor(0);
-
-    this.textoRecorde = this.add.text(790, 60, '', { ...ESTILO_TEXTO, fontSize: '13px', color: '#bfe8d0' })
-      .setOrigin(1, 0).setDepth(100).setScrollFactor(0);
-
-    this.textoPausaBotao = this.add.text(790, 86, 'PAUSA [P]', ESTILO_BOTAO)
-      .setOrigin(1, 0).setDepth(100).setScrollFactor(0)
-      .setInteractive({ useHandCursor: true });
-    this.textoPausaBotao.on('pointerdown', () => this.alternarPausa());
-
-    this.textoSom = this.add.text(790, 114, Som.estaMudo() ? 'SOM: OFF [M]' : 'SOM: ON [M]', ESTILO_BOTAO)
-      .setOrigin(1, 0).setDepth(100).setScrollFactor(0)
-      .setInteractive({ useHandCursor: true });
-    this.textoSom.on('pointerdown', () => this.alternarSom());
-
-    this.overlayPausa = this.add.rectangle(400, 300, 800, 600, 0x0b1f2a, 0.6)
-      .setDepth(400).setScrollFactor(0).setVisible(false)
-      .setInteractive();
-    this.overlayPausa.on('pointerdown', () => this.alternarPausa());
-
-    this.textoPausa = this.add.text(400, 300, 'PAUSADO\n\nP, ESC ou toque para continuar', {
-      fontFamily: 'monospace',
-      fontSize: '30px',
-      color: '#ffffff',
-      stroke: '#0b1f2a',
-      strokeThickness: 6,
-      align: 'center'
-    }).setOrigin(0.5).setDepth(401).setScrollFactor(0).setVisible(false);
+    itens.forEach((o) => o.setVisible(false));
+    this.menuPausa = itens;
   }
 
   atualizarInterface() {
@@ -734,32 +589,39 @@ export default class GameScene extends Phaser.Scene {
     const total = this.totalLixo + this.totalInimigos;
     const progresso = total > 0 ? feitos / total : 0;
 
-    this.barraVida.atualizar(this.player.vida);
-    this.barraEquilibrio.atualizar(progresso * 100);
-
-    this.textoMissao.setText(
-      'MISSÃO: Restaurar a lagoa\n' +
-      '- Lixo: ' + this.lixoRecolhido + '/' + this.totalLixo + '\n' +
-      '- Monstros: ' + this.inimigosDerrotados + '/' + this.totalInimigos
-    );
-
-    const restante = this.player.ondaRestante();
-    if (restante <= 0) {
-      this.textoOnda.setText('Onda Purificadora (E): PRONTA');
-    } else {
-      this.textoOnda.setText('Onda Purificadora: ' + (restante / 1000).toFixed(1) + 's');
-    }
-
-    this.textoNivel.setText('NÍVEL ' + this.nivel + '/' + NIVEL_MAXIMO);
-    this.textoPontos.setText('PONTOS: ' + this.pontos);
-    this.textoRecorde.setText('RECORDE: ' + Math.max(this.recorde, this.pontos));
+    this.hud.atualizar({
+      vida: this.player.vida,
+      equilibrio: progresso,
+      lixo: this.lixoRecolhido,
+      totalLixo: this.totalLixo,
+      mons: this.inimigosDerrotados,
+      totalMons: this.totalInimigos,
+      extras: this.extras,
+      nivel: this.nivel,
+      nivelMax: NIVEL_MAXIMO,
+      pontos: this.pontos,
+      recorde: Math.max(this.recorde, this.pontos),
+      ondaRestante: this.player.ondaRestante(),
+      ondaTotal: this.player.intervaloOnda
+    });
 
     this.gramaViva.setAlpha(progresso);
-    this.lagoaLimpa.setAlpha(progresso);
+    this.amb.lagoaLimpa.setAlpha(progresso);
+    this.amb.penumbra.setAlpha(this.cfg.penumbra * (1 - progresso * 0.75));
 
-    const floresVisiveis = Math.floor(progresso * this.flores.length);
-    this.flores.forEach((flor, i) => {
-      flor.setVisible(i < floresVisiveis);
+    if (Math.abs(progresso - this.ultimoTom) > 0.02) {
+      this.ultimoTom = progresso;
+      tonarVegetacao(this.amb, progresso);
+    }
+
+    // flores do renascimento brotam com um pequeno salto
+    const floresVisiveis = Math.floor(progresso * this.amb.flores.length);
+    this.amb.flores.forEach((flor, i) => {
+      if (i < floresVisiveis && !flor.visible) {
+        flor.setVisible(true).setScale(0);
+        this.tweens.add({ targets: flor, scale: 1, duration: 420, ease: 'Back.easeOut' });
+        explosao(this, flor.x, flor.y, [0xffffff, 0xff8fab, 0xffd54f], 5);
+      }
     });
   }
 }

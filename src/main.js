@@ -1,19 +1,15 @@
 import Phaser from 'phaser';
-import { inject } from '@vercel/analytics';
 import BootScene from './scenes/BootScene.js';
 import MenuScene from './scenes/MenuScene.js';
 import GameScene from './scenes/GameScene.js';
 import EndScene from './scenes/EndScene.js';
-
-// Initialize Vercel Web Analytics
-inject();
 
 const config = {
   type: Phaser.AUTO,
   parent: 'game',
   width: 800,
   height: 600,
-  backgroundColor: '#1d6b6b',
+  backgroundColor: '#0b1f2a',
   pixelArt: true,
   scale: {
     mode: Phaser.Scale.FIT,
@@ -31,4 +27,9 @@ const config = {
   scene: [BootScene, MenuScene, GameScene, EndScene]
 };
 
-new Phaser.Game(config);
+const jogo = new Phaser.Game(config);
+
+// gancho usado apenas nos testes automáticos locais (não existe na versão publicada)
+if (import.meta.env && import.meta.env.DEV) {
+  window.__jogo = jogo;
+}
