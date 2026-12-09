@@ -1,8 +1,12 @@
 import Phaser from 'phaser';
+import { inject } from '@vercel/analytics';
 import BootScene from './scenes/BootScene.js';
 import MenuScene from './scenes/MenuScene.js';
 import GameScene from './scenes/GameScene.js';
 import EndScene from './scenes/EndScene.js';
+
+// Initialize Vercel Web Analytics
+inject();
 
 const config = {
   type: Phaser.AUTO,
